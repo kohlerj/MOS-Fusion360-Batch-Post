@@ -11,6 +11,8 @@ version = 11
 defaultSettings = {
     "version" : version,
     "ncProgram": "",
+    "post" : "",
+    "units" : adsk.cam.PostOutputUnitOptions.MillimetersOutput,
     "output" : "",
     "sequence" : True,
     "twoDigits" : False,
@@ -19,9 +21,10 @@ defaultSettings = {
     "splitSetup" : False,
     "combineTool" : False,
     "fastZ" : False,
-    "toolChange" : "M9 G30",
+    "toolChange" : "",
+    "fileExt" : ".gcode",
     "numericName" : False,
-    "endCodes" : "M5 M9 M30",
+    "endCodes" : "",
     "onlySelected" : False,
     # Groups are expanded or not
     "groupPersonal" : True,
@@ -47,11 +50,11 @@ constSettingsFileExt = ".settings"
 constPostLoopDelay = 0.1
 constBodyTmpFile = "gcodeBody"
 constOpTmpFile = "8910"   # in case name must be numeric
-constRapidZgcode = 'G00 Z{} (Changed from: "{}")\n'
-constRapidXYgcode = 'G00 {} (Changed from: "{}")\n'
-constFeedZgcode = 'G01 Z{} F{} (Changed from: "{}")\n'
-constFeedXYgcode = 'G01 {} F{} (Changed from: "{}")\n'
-constFeedXYZgcode = 'G01 {} Z{} F{} (Changed from: "{}")\n'
+constRapidZgcode = 'G0 Z{} (Changed from: "{}")\n'
+constRapidXYgcode = 'G0 {} (Changed from: "{}")\n'
+constFeedZgcode = 'G1 Z{} F{} (Changed from: "{}")\n'
+constFeedXYgcode = 'G1 {} F{} (Changed from: "{}")\n'
+constFeedXYZgcode = 'G1 {} Z{} F{} (Changed from: "{}")\n'
 constAddFeedGcode = " F{} (Feed rate added)\n"
 constMotionGcodeSet = {0,1,2,3,33,38,73,76,80,81,82,84,85,86,87,88,89}
 constHomeGcodeSet = {28, 30}
@@ -473,77 +476,6 @@ class CommandEventHandler(adsk.core.CommandCreatedEventHandler):
                 "limitation. You will get an error if there is a tool change "
                 "in a setup and this options is not selected.")
 
-            # check box to combine operation that use the same tool
-            input = inputGroup.children.addBoolValueInput("combineTool",
-                                                          "Combine operations using same tool",
-                                                          True,
-                                                          "",
-                                                          docSettings["combineTool"])
-            input.isEnabled = docSettings["splitSetup"] # enable only if using individual operations
-            input.tooltip = "Combine Consecutive Operations That Use the Same Tool"
-            input.tooltipDescription = (
-                "If consecutive operations use the same tool, have Fusion generate "
-                "their output together. This can optimize G-code for some routers. "
-                "However, it will cause the logic that restores rapid moves to also "
-                "treat it as one operation, which can have negative effects if the "
-                "feed heights for the operations are different.")
-
-            # text box as a label for tool change command
-            input = inputGroup.children.addTextBoxCommandInput("toolLabel", 
-                                                               "", 
-                                                               "G-code for tool change:",
-                                                               1,
-                                                               True)
-            input.isFullWidth = True
-            label = input
-
-            # enter G-code for tool change
-            input = inputGroup.children.addStringValueInput("toolChange", "", docSettings["toolChange"])
-            input.isEnabled = docSettings["splitSetup"] # enable only if using individual operations
-            input.isFullWidth = True
-            input.tooltip = "G-code to Precede Tool Change"
-            input.tooltipDescription = (
-                "Allows inserting a line of code before tool changes. For example, "
-                "you might want M5 (spindle stop), M9 (coolant stop), and/or G28 or G30 "
-                "(return to home). The code will be placed on the line before the "
-                "tool change. You can get mulitple lines by separating them with "
-                "a colon (:)."
-                "<p>If you want a line number, just put a dummy line number in front. "
-                "If you use the colon to get multiple lines, only put the dummy line "
-                "number on the first line. For example, <b>N10 M9:G30</b> will give "
-                "you two lines, both with properly sequenced line numbers.</p>"
-            )
-            label.tooltip = input.tooltip
-            label.tooltipDescription = input.tooltipDescription
-           
-            # text box as a label for operation end commands
-            input = inputGroup.children.addTextBoxCommandInput("endLabel", 
-                                                               "", 
-                                                               "G-codes that mark ending sequence:",
-                                                               1,
-                                                               True)
-            input.isFullWidth = True
-            label = input
-
-            # enter G-codes for end of operation
-            input = inputGroup.children.addStringValueInput("endCodes", "", docSettings["endCodes"])
-            input.isEnabled = docSettings["splitSetup"] # enable only if using individual operations
-            input.isFullWidth = True
-            input.tooltip = "G-codes That Mark the Ending Sequence"
-            input.tooltipDescription = (
-                "To combine operations generated individually, the ending sequence "
-                "(which should only appear once) must be found. This entry is the "
-                "list of G-codes that start this ending sequence. For example, M30 "
-                "(end program) would normally be here, but it may not be the first "
-                "G-code of the ending sequence. M5 (spindle stop), M9 (coolant "
-                "stop) and G28/G30 (move home) are also candidates, but you should "
-                "look at the code from your post processor to determine what "
-                "will work in your case. Any one of the G-codes you enter here "
-                "will mark the start of ending sequence."
-            )
-            label.tooltip = input.tooltip
-            label.tooltipDescription = input.tooltipDescription
-           
             # check box to enable restoring rapid moves
             input = inputGroup.children.addBoolValueInput("fastZ",
                                                           "Restore rapid moves",
@@ -1016,7 +948,7 @@ def PostProcessSetup(fname, setup, setupFolder, docSettings, program):
         fFirst = True
         fBlankOk = False
         lineNum = 10
-        regToolComment = re.compile(r"\(T[0-9]+\s")
+        regToolComment = re.compile(r"M4000\s")
         fFastZenabled = docSettings["fastZ"]
         regBody = re.compile(r""
             r"(?P<N>N[0-9]+ *)?" # line number
@@ -1161,7 +1093,7 @@ def PostProcessSetup(fname, setup, setupFolder, docSettings, program):
 
             # check for initial comments and tool
             # send it to header
-            while line[0] == "(" or line[0] == "O" or line[0] == "\n":
+            while line[0] == "M" or line[0] == "(" or line[0] == "O" or line[0] == "\n":
                 if line[0] == "\n":
                     fBlankOk = True
                 if regToolComment.match(line) != None:
